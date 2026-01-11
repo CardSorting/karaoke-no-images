@@ -1,13 +1,56 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
-    Play, Pause, Music, AlertCircle, CheckCircle2, 
-    Loader2, Sparkles, ChevronRight, Upload, RefreshCw, 
-    Edit3, ArrowLeft, Key, Smartphone, Monitor
+    Upload, FileText, Image as ImageIcon, Copy, 
+    CheckCircle2, AlertCircle, Loader2, Key, Download,
+    Palette, Check, LayoutGrid
 } from 'lucide-react';
-import VisualizerCanvas, { VisualizerHandle } from './components/VisualizerCanvas';
 import { parseLrc, formatTime } from './utils/lrcParser';
-import { LyricLine, RecorderState } from './types';
-import { generateLrcFromAudio } from './services/geminiService';
+import { LyricLine, VisualPrompt, ScriptLine, ProcessingStep } from './types';
+import { generateLrcFromAudio, generateVideoScript } from './services/geminiService';
+
+// --- Constants ---
+const CATEGORIES = ['All', 'Realistic', 'Artistic', '3D & Digital', 'Retro', 'Abstract'];
+
+const VISUAL_STYLES = [
+    // Realistic
+    { id: 'cinematic', category: 'Realistic', label: 'Cinematic Realism', description: '8k resolution, photorealistic, dramatic lighting, anamorphic lens flares, high budget movie aesthetic, depth of field' },
+    { id: 'noir', category: 'Realistic', label: 'Film Noir', description: 'Black and white film noir, high contrast, dramatic shadows, silhouette, smoke, mystery, vintage 1940s aesthetic' },
+    { id: 'documentary', category: 'Realistic', label: 'Documentary', description: 'Handheld camera style, raw footage, natural lighting, slight grain, gritty realism, 4k news footage' },
+    { id: 'studio', category: 'Realistic', label: 'Studio Photography', description: 'Professional studio lighting, clean background, sharp focus, high fashion photography style, rim lighting' },
+
+    // Artistic
+    { id: 'anime', category: 'Artistic', label: 'Anime Style', description: 'High quality anime art style, vibrant colors, detailed backgrounds, Studio Ghibli inspired, 2D animation aesthetic' },
+    { id: 'watercolor', category: 'Artistic', label: 'Watercolor', description: 'Soft watercolor painting, bleeding colors, artistic brush strokes, paper texture, dreamy, pastel palette' },
+    { id: 'oilpainting', category: 'Artistic', label: 'Oil Painting', description: 'Thick impasto brushstrokes, classical art style, textured canvas, van Gogh inspired, expressive motion' },
+    { id: 'sketch', category: 'Artistic', label: 'Pencil Sketch', description: 'Charcoal or pencil sketch, rough lines, shading, monochrome, artistic sketchbook style, graphite texture' },
+    { id: 'graffiti', category: 'Artistic', label: 'Graffiti Art', description: 'Street art style, spray paint textures, vibrant colors, urban wall aesthetic, bold lines, drips' },
+    { id: 'gothic', category: 'Artistic', label: 'Gothic Horror', description: 'Dark Victorian atmosphere, fog, cathedral architecture, desaturated, moody, mysterious, intricate details' },
+    { id: 'popart', category: 'Artistic', label: 'Pop Art', description: 'Andy Warhol style, bold primary colors, halftone dots, comic book aesthetic, high contrast, repetitive patterns' },
+    { id: 'ukiyoe', category: 'Artistic', label: 'Ukiyo-e', description: 'Japanese woodblock print style, flat colors, outlines, Hokusai inspired, traditional textured paper aesthetic' },
+
+    // 3D & Digital
+    { id: 'cyberpunk', category: '3D & Digital', label: 'Cyberpunk', description: 'Futuristic cyberpunk city, neon lights, rain-slicked streets, high contrast, pink and blue hues, tech noir' },
+    { id: '3d_cartoon', category: '3D & Digital', label: '3D Animation', description: 'Pixar-style 3D animation, soft lighting, expressive shapes, vibrant colors, high detail rendering, cute' },
+    { id: 'unreal', category: '3D & Digital', label: 'Unreal Engine 5', description: 'Unreal Engine 5 render, ray tracing, hyper-realistic textures, volumetric fog, next-gen game graphics' },
+    { id: 'claymation', category: '3D & Digital', label: 'Claymation', description: 'Plasticine texture, stop-motion aesthetic, fingerprints visible, soft lighting, Aardman style, playful' },
+    { id: 'lowpoly', category: '3D & Digital', label: 'Low Poly', description: 'Geometric low polygon mesh, flat shading, angular shapes, minimalist, pastel colors, clean digital art' },
+    { id: 'isometric', category: '3D & Digital', label: 'Isometric', description: 'Orthographic 3D view, miniature world, detailed, clean rendering, cozy atmosphere, toy-like diorama' },
+    { id: 'voxel', category: '3D & Digital', label: 'Voxel Art', description: 'Voxel art, Minecraft aesthetic, blocky structures, 3D grid, digital lighting, retro-modern' },
+
+    // Retro
+    { id: 'retro', category: 'Retro', label: 'Synthwave 80s', description: '1980s synthwave aesthetic, neon grid, VHS glitch effect, sunset, retro-futurism, chrome textures' },
+    { id: 'pixel', category: 'Retro', label: 'Pixel Art', description: '16-bit retro game aesthetic, jagged edges, limited color palette, isometric or side-scrolling view, nostalgic' },
+    { id: 'vintage_cartoon', category: 'Retro', label: '1920s Cartoon', description: 'Rubber hose animation style, black and white, film grain, vintage Steamboat Willie aesthetic, bouncy' },
+    { id: 'polaroid', category: 'Retro', label: 'Vintage Polaroid', description: 'Vintage Polaroid photo, flash photography, soft focus, color shift, vignette, nostalgia, film grain' },
+    { id: 'vhs', category: 'Retro', label: 'VHS Glitch', description: 'VHS tape artifacting, scanlines, tracking errors, low fidelity, 90s home video style, distorted colors' },
+
+    // Abstract
+    { id: 'surreal', category: 'Abstract', label: 'Surrealism', description: 'Surrealist dreamscape, Salvador Dali inspired, melting shapes, floating objects, mysterious atmosphere, ethereal' },
+    { id: 'neonline', category: 'Abstract', label: 'Neon Line Art', description: 'Minimalist vector art, black background, glowing neon contours, schematic, mathematical beauty' },
+    { id: 'papercut', category: 'Abstract', label: 'Paper Cutout', description: 'Layered paper craft, depth shadows, collage aesthetic, textured paper, dimensional, handmade look' },
+    { id: 'psychedelic', category: 'Abstract', label: 'Psychedelic', description: 'Trippy visuals, kaleidoscope patterns, vibrant neon colors, swirling shapes, dreamlike, fractals' },
+    { id: 'glitch', category: 'Abstract', label: 'Digital Glitch', description: 'Digital glitch art, data moshing, broken pixels, rgb shift, chaotic, cyber aesthetic, corrupted data' },
+];
 
 const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -18,99 +61,36 @@ const fileToBase64 = (file: File): Promise<string> => {
   });
 };
 
-type Step = 'upload' | 'processing' | 'studio' | 'export';
-type AspectRatio = '16:9' | '9:16';
-
 const App: React.FC = () => {
-  // Global Flow
+  // State
   const [hasApiKey, setHasApiKey] = useState(false);
-  const [currentStep, setCurrentStep] = useState<Step>('upload');
-  
-  // Settings
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
-  
-  // Audio
-  const [audioSrc, setAudioSrc] = useState<string | null>(null);
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  
+  const [step, setStep] = useState<ProcessingStep>('upload');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string>("");
+  const [selectedStyleId, setSelectedStyleId] = useState<string>(VISUAL_STYLES[0].id);
+  const [activeCategory, setActiveCategory] = useState<string>('All');
+
   // Data
   const [lrcContent, setLrcContent] = useState<string>("");
-  const [parsedLyrics, setParsedLyrics] = useState<LyricLine[]>([]);
-  
-  // Status
-  const [processingStatus, setProcessingStatus] = useState({ lyrics: 'idle' });
-  const [recorderState, setRecorderState] = useState<RecorderState>(RecorderState.IDLE);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  
-  // Audio Graph
-  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const [script, setScript] = useState<ScriptLine[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Refs
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const visualizerRef = useRef<VisualizerHandle>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-
-  // --- Effects ---
-
-  // Check for API Key
   useEffect(() => {
     const checkKey = async () => {
       if ((window as any).aistudio) {
         const hasKey = await (window as any).aistudio.hasSelectedApiKey();
         setHasApiKey(hasKey);
       } else {
-        // Fallback for dev environments without the wrapper
         setHasApiKey(true);
       }
     };
     checkKey();
   }, []);
 
-  useEffect(() => {
-    setParsedLyrics(parseLrc(lrcContent));
-  }, [lrcContent]);
-
-  // Sync Audio
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const updateTime = () => setCurrentTime(audio.currentTime);
-    const updateDuration = () => setDuration(audio.duration);
-    const onEnded = () => {
-      setIsPlaying(false);
-      if (recorderState === RecorderState.RECORDING) finishRecording();
-    };
-
-    audio.addEventListener('timeupdate', updateTime);
-    audio.addEventListener('loadedmetadata', updateDuration);
-    audio.addEventListener('ended', onEnded);
-    return () => {
-      audio.removeEventListener('timeupdate', updateTime);
-      audio.removeEventListener('loadedmetadata', updateDuration);
-      audio.removeEventListener('ended', onEnded);
-    };
-  }, [recorderState]);
-
-  // Volume
-  useEffect(() => {
-      if(audioRef.current) audioRef.current.volume = volume;
-  }, [volume]);
-
-
-  // --- Logic ---
-
   const handleSelectKey = async () => {
     if ((window as any).aistudio) {
       try {
         await (window as any).aistudio.openSelectKey();
-        // Assuming success to avoid race condition
         setHasApiKey(true);
       } catch (e) {
         console.error("Failed to select key", e);
@@ -118,445 +98,286 @@ const App: React.FC = () => {
     }
   };
 
-  const initAudioSystem = useCallback(() => {
-    if (audioContextRef.current || !audioRef.current) return;
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    const ctx = new AudioContextClass();
-    const analyserNode = ctx.createAnalyser();
-    analyserNode.fftSize = 256; 
-    const source = ctx.createMediaElementSource(audioRef.current);
-    source.connect(analyserNode);
-    analyserNode.connect(ctx.destination);
-    audioContextRef.current = ctx;
-    sourceNodeRef.current = source;
-    setAnalyser(analyserNode);
-  }, []);
-
-  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const processFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setAudioFile(file);
-    setAudioSrc(URL.createObjectURL(file));
-    setCurrentTime(0);
-    setLrcContent("");
-    setCurrentStep('processing');
-    
-    await startProcessing(file);
-  };
-
-  const startProcessing = async (file: File) => {
     try {
-        if (file.size > 25 * 1024 * 1024) {
-             throw new Error("File is too large (max 25MB).");
-        }
+      if (file.size > 25 * 1024 * 1024) throw new Error("File too large (>25MB)");
+      
+      setStep('analyzing');
+      setErrorMsg(null);
+      
+      // Get selected style details
+      const styleObj = VISUAL_STYLES.find(s => s.id === selectedStyleId) || VISUAL_STYLES[0];
 
-        const base64Full = await fileToBase64(file);
-        const base64Data = base64Full.split(',')[1];
+      // 1. Convert File
+      setStatusMsg("Reading audio file...");
+      const base64Full = await fileToBase64(file);
+      const base64Data = base64Full.split(',')[1];
+
+      // 2. Generate Lyrics
+      setStatusMsg("Transcribing lyrics with Gemini...");
+      const lrc = await generateLrcFromAudio(base64Data, file.type);
+      setLrcContent(lrc);
+
+      // 3. Generate Visual Prompts
+      setStatusMsg(`Generating ${styleObj.label} visual direction...`);
+      const prompts = await generateVideoScript(lrc, styleObj.description);
+      
+      // 4. Merge Data
+      setStatusMsg("Finalizing script...");
+      const parsedLyrics = parseLrc(lrc);
+      
+      const combined: ScriptLine[] = [];
+      
+      parsedLyrics.forEach((line, idx) => {
+        // Find the most recent prompt that happened before or at this line's time
+        let activePromptObj = prompts
+            .filter(p => p.time <= line.time)
+            .sort((a, b) => b.time - a.time)[0];
         
-        // 1. Reset Status
-        setProcessingStatus({ lyrics: 'loading' });
-
-        // 2. Generate Lyrics
-        const lyricsPromise = generateLrcFromAudio(base64Data, file.type);
-        const [lyricsResult] = await Promise.allSettled([lyricsPromise]);
-
-        // 3. Handle Results
-        if (lyricsResult.status === 'fulfilled') {
-            setLrcContent(lyricsResult.value);
-            setProcessingStatus({ lyrics: 'success' });
-            // Proceed to studio after short delay to show success state
-            setTimeout(() => setCurrentStep('studio'), 800);
-        } else {
-            console.error("Lyrics failed", lyricsResult.reason);
-            setLrcContent("[00:00.00] (Lyrics generation failed - please edit manually)");
-            setProcessingStatus({ lyrics: 'error' });
+        // Fallback: If no prompt has started yet (e.g. lyrics start at 2s, prompt starts at 5s), 
+        // use the FIRST available prompt so we don't get empty holes.
+        if (!activePromptObj && prompts.length > 0) {
+             activePromptObj = prompts[0];
         }
 
+        const activePrompt = activePromptObj ? activePromptObj.prompt : "(No scene specified)";
+        
+        combined.push({
+            id: `line-${idx}`,
+            time: line.time,
+            formattedTime: formatTime(line.time),
+            lyric: line.text,
+            visualPrompt: activePrompt
+        });
+      });
+
+      setScript(combined);
+      setStep('results');
+
     } catch (err: any) {
-        console.error(err);
-        setErrorMsg("Processing failed: " + err.message);
-        setProcessingStatus({ lyrics: 'error' });
+      console.error(err);
+      setErrorMsg(err.message || "An unknown error occurred");
+      setStep('upload');
     }
   };
 
-  const togglePlay = async () => {
-    if (!audioRef.current) return;
-    if (!audioContextRef.current) initAudioSystem();
-    if (audioContextRef.current?.state === 'suspended') await audioContextRef.current.resume();
-
-    if (isPlaying) audioRef.current.pause();
-    else audioRef.current.play();
-    setIsPlaying(!isPlaying);
+  const copyToClipboard = (text: string, id?: string) => {
+    navigator.clipboard.writeText(text);
+    if (id) {
+        setCopiedId(id);
+        setTimeout(() => setCopiedId(null), 2000);
+    }
   };
 
-  const startRecording = async () => {
-    if (!audioRef.current || !visualizerRef.current) return;
-    setRecorderState(RecorderState.RECORDING);
-
-    try {
-      const canvas = visualizerRef.current.getCanvas();
-      if (!canvas) throw new Error("Canvas missing");
-      if (!audioContextRef.current) initAudioSystem();
-      const ctx = audioContextRef.current!;
-      if (ctx.state === 'suspended') await ctx.resume();
-
-      const dest = ctx.createMediaStreamDestination();
-      if (sourceNodeRef.current) sourceNodeRef.current.connect(dest);
-
-      const canvasStream = canvas.captureStream(30);
-      const audioTrack = dest.stream.getAudioTracks()[0];
-      if (audioTrack) canvasStream.addTrack(audioTrack);
-
-      const recorder = new MediaRecorder(canvasStream, { mimeType: 'video/webm;codecs=vp9' });
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
+  const downloadScript = () => {
+    const headers = "Time,Lyric,Visual Prompt\n";
+    const csvContent = script.map(s => `"${s.formattedTime}","${s.lyric.replace(/"/g, '""')}","${s.visualPrompt.replace(/"/g, '""')}"`).join("\n");
+    const blob = new Blob([headers + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    if (link.download !== undefined) {
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `karaoke_genie_${Date.now()}.webm`;
-        a.click();
-        setRecorderState(RecorderState.COMPLETED);
-        setTimeout(() => setRecorderState(RecorderState.IDLE), 3000);
-      };
-
-      mediaRecorderRef.current = recorder;
-      audioRef.current.currentTime = 0;
-      setCurrentTime(0);
-      recorder.start();
-      audioRef.current.play();
-      setIsPlaying(true);
-    } catch (err: any) {
-      setErrorMsg("Recording Error: " + err.message);
-      setRecorderState(RecorderState.IDLE);
+        link.setAttribute("href", url);
+        link.setAttribute("download", "music_video_script.csv");
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
     }
   };
 
-  const finishRecording = () => {
-    if (mediaRecorderRef.current?.state === 'recording') {
-      mediaRecorderRef.current.stop();
-      audioRef.current?.pause();
-      setIsPlaying(false);
-    }
-  };
+  // Filter styles based on category
+  const filteredStyles = activeCategory === 'All' 
+    ? VISUAL_STYLES 
+    : VISUAL_STYLES.filter(s => s.category === activeCategory);
 
-  // --- Render Steps ---
+  // --- Render ---
 
-  const renderKeySelection = () => (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-slate-950 text-white p-6 text-center animate-in fade-in duration-700">
-        <div className="w-20 h-20 bg-indigo-500/10 rounded-full flex items-center justify-center mb-6">
-            <Key className="w-10 h-10 text-indigo-400" />
-        </div>
-        <h1 className="text-4xl font-black mb-4 tracking-tight">Access Required</h1>
-        <p className="mb-8 text-slate-400 max-w-md text-lg leading-relaxed">
-            To generate high-quality lyrics and visualizations, this app requires access to Google's advanced GenAI models.
-        </p>
-        <button 
-            onClick={handleSelectKey}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white px-8 py-4 rounded-xl font-bold text-lg transition-all hover:scale-105 shadow-lg shadow-indigo-500/20"
-        >
+  if (!hasApiKey) return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-slate-950 text-white p-6 text-center">
+        <Key className="w-12 h-12 text-indigo-400 mb-6" />
+        <h1 className="text-3xl font-bold mb-4">Access Required</h1>
+        <button onClick={handleSelectKey} className="bg-indigo-600 px-8 py-3 rounded-lg font-bold hover:bg-indigo-500 transition-colors">
             Connect Google AI Studio
         </button>
-        <div className="mt-8 text-sm text-slate-500">
-            Need a key? <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" className="text-indigo-400 hover:text-indigo-300 hover:underline">Learn about billing</a>
-        </div>
     </div>
   );
 
-  const renderUpload = () => (
-    <div className="flex flex-col items-center justify-center min-h-[80vh] animate-in fade-in zoom-in-95 duration-700">
-      <div className="text-center mb-10 relative">
-        <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-64 h-64 bg-indigo-500/20 rounded-full blur-[100px]" />
-        <h1 className="text-7xl font-black text-transparent bg-clip-text bg-gradient-to-r from-indigo-200 via-white to-indigo-200 tracking-tighter mb-4">
-          KaraokeGenie
-        </h1>
-        <p className="text-slate-400 text-lg font-light tracking-wide">
-          AI-POWERED LYRIC VISUALIZER
-        </p>
-      </div>
-
-      <label className="group relative cursor-pointer w-full max-w-2xl aspect-[4/1]">
-        <input type="file" accept="audio/*" onChange={handleAudioUpload} className="hidden" />
-        <div className="absolute inset-0 bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl opacity-0 group-hover:opacity-100 blur-xl transition-opacity duration-500" />
-        <div className="absolute inset-0 bg-slate-900 border border-slate-700 group-hover:border-indigo-500/50 rounded-2xl flex flex-col items-center justify-center gap-3 transition-all duration-300">
-            <Upload className="w-8 h-8 text-indigo-400 group-hover:scale-110 transition-transform" />
-            <div className="text-center">
-                <span className="text-slate-200 font-medium text-lg">Drop your audio file</span>
-                <p className="text-slate-500 text-sm mt-1">WAV, MP3, OGG up to 25MB</p>
-            </div>
-        </div>
-      </label>
-      
-       {errorMsg && (
-        <div className="mt-8 text-red-400 bg-red-950/30 px-4 py-2 rounded border border-red-900 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4" /> {errorMsg}
-        </div>
-      )}
-    </div>
-  );
-
-  const renderProcessing = () => (
-    <div className="flex flex-col items-center justify-center min-h-[80vh] max-w-md mx-auto animate-in fade-in duration-500">
-        <div className="w-16 h-16 mb-8 relative">
-            <div className="absolute inset-0 border-4 border-slate-800 rounded-full" />
-            <div className="absolute inset-0 border-4 border-indigo-500 rounded-full border-t-transparent animate-spin" />
-            <Sparkles className="absolute inset-0 m-auto text-indigo-400 w-6 h-6 animate-pulse" />
-        </div>
-        
-        <h2 className="text-2xl font-bold text-white mb-8">Analyzing Track...</h2>
-        
-        <div className="w-full space-y-3">
-            <StatusRow 
-                icon={Music} 
-                label="Transcribing Lyrics" 
-                status={processingStatus.lyrics as any} 
-            />
-        </div>
-
-        {errorMsg && (
-             <div className="mt-8 w-full text-red-400 bg-red-950/30 px-4 py-3 rounded border border-red-900 flex items-center justify-between gap-2">
-                <span className="text-sm">{errorMsg}</span>
-                <button onClick={() => setCurrentStep('upload')} className="text-xs bg-red-900/50 hover:bg-red-800 px-2 py-1 rounded">Try Again</button>
-             </div>
-        )}
-    </div>
-  );
-
-  const renderStudio = () => {
-    // Determine container size based on aspect ratio
-    const containerClass = aspectRatio === '16:9' 
-        ? "aspect-video w-full max-h-full" 
-        : "aspect-[9/16] h-full max-h-full";
-
-    const canvasWidth = aspectRatio === '16:9' ? 1920 : 1080;
-    const canvasHeight = aspectRatio === '16:9' ? 1080 : 1920;
-    
-    return (
-    <div className="flex h-screen overflow-hidden bg-slate-950">
-        {/* CENTER: STAGE */}
-        <div className="flex-1 flex flex-col relative z-10">
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans p-6 md:p-12">
+        <div className="max-w-6xl mx-auto">
             {/* Header */}
-            <div className="h-14 border-b border-slate-800 flex items-center justify-between px-6 bg-slate-900/30 backdrop-blur-md">
-                 <div className="flex items-center gap-4">
-                     <button onClick={() => setCurrentStep('upload')} className="flex items-center gap-2 text-slate-500 hover:text-white transition-colors text-sm">
-                        <ArrowLeft className="w-4 h-4" /> Start Over
-                     </button>
-                     <div className="h-4 w-px bg-slate-800"></div>
-                     <div className="flex bg-slate-800/50 rounded-lg p-0.5">
-                         <button 
-                            onClick={() => setAspectRatio('16:9')}
-                            className={`px-3 py-1 rounded-md text-xs font-medium flex items-center gap-2 transition-all ${aspectRatio === '16:9' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-slate-200'}`}
-                         >
-                            <Monitor className="w-3 h-3" /> 16:9
-                         </button>
-                         <button 
-                            onClick={() => setAspectRatio('9:16')}
-                            className={`px-3 py-1 rounded-md text-xs font-medium flex items-center gap-2 transition-all ${aspectRatio === '9:16' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-slate-200'}`}
-                         >
-                            <Smartphone className="w-3 h-3" /> 9:16
-                         </button>
-                     </div>
-                 </div>
-                 
-                 <div className="font-semibold text-slate-200 text-sm tracking-wide flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
-                    STUDIO MODE
-                 </div>
-
-                 <button 
-                    onClick={() => setCurrentStep('export')}
-                    className="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-1.5 rounded text-sm font-medium transition-all flex items-center gap-2"
-                 >
-                    Export <ChevronRight className="w-4 h-4" />
-                 </button>
-            </div>
-            
-            {/* Canvas Area */}
-            <div className="flex-1 bg-black relative flex items-center justify-center overflow-hidden p-8">
-                 <div className={`${containerClass} shadow-2xl ring-1 ring-slate-800 relative bg-slate-900 rounded-lg overflow-hidden transition-all duration-500`}>
-                    <VisualizerCanvas
-                        ref={visualizerRef}
-                        lyrics={parsedLyrics}
-                        currentTime={currentTime}
-                        width={canvasWidth}
-                        height={canvasHeight}
-                        isPlaying={isPlaying}
-                        analyser={analyser}
-                    />
-                 </div>
-            </div>
-
-            {/* Bottom Transport Bar */}
-            <div className="h-20 bg-slate-900 border-t border-slate-800 flex items-center px-6 gap-6">
-                 <button
-                    onClick={togglePlay}
-                    className="w-12 h-12 flex items-center justify-center bg-white text-black hover:scale-105 rounded-full transition-all shadow-lg shadow-white/10"
-                >
-                    {isPlaying ? <Pause className="fill-current w-5 h-5" /> : <Play className="fill-current w-5 h-5 ml-1" />}
-                </button>
-                
-                <div className="flex-1 flex flex-col gap-2">
-                    <div className="flex justify-between text-xs font-mono text-slate-400">
-                        <span>{formatTime(currentTime)}</span>
-                        <span>{formatTime(duration)}</span>
-                    </div>
-                    <div className="relative group h-2 bg-slate-800 rounded-full cursor-pointer">
-                         <div 
-                            className="absolute left-0 top-0 bottom-0 bg-indigo-500 rounded-full group-hover:bg-indigo-400 transition-colors"
-                            style={{ width: `${(currentTime/duration)*100}%` }}
-                         />
-                         <input
-                            type="range"
-                            min="0"
-                            max={duration || 100}
-                            value={currentTime}
-                            onChange={(e) => {
-                                const t = parseFloat(e.target.value);
-                                if(audioRef.current) audioRef.current.currentTime = t;
-                                setCurrentTime(t);
-                            }}
-                            className="absolute inset-0 w-full opacity-0 cursor-pointer"
-                        />
-                    </div>
+            <div className="flex items-center justify-between mb-12">
+                <div>
+                    <h1 className="text-3xl font-black text-white tracking-tight flex items-center gap-3">
+                        <FileText className="text-indigo-500" /> ScriptGenie
+                    </h1>
+                    <p className="text-slate-500 mt-1">Audio to Music Video Script Converter</p>
                 </div>
-
-                <div className="w-32 flex flex-col gap-1">
-                     <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Volume</span>
-                     <input 
-                        type="range" min="0" max="1" step="0.05" 
-                        value={volume} onChange={(e) => setVolume(parseFloat(e.target.value))}
-                        className="h-1 bg-slate-700 rounded-full accent-slate-300 cursor-pointer"
-                     />
-                </div>
-            </div>
-        </div>
-
-        {/* RIGHT SIDEBAR: LYRICS */}
-        <div className="w-80 bg-slate-900/50 border-l border-slate-800 flex flex-col backdrop-blur-xl z-20">
-            <div className="p-4 border-b border-slate-800 font-bold text-slate-400 text-xs uppercase tracking-wider flex items-center gap-2">
-                <Edit3 className="w-3 h-3" /> Lyrics Editor
-            </div>
-            <textarea
-                className="flex-1 bg-transparent p-4 text-sm font-mono text-slate-300 resize-none outline-none focus:bg-slate-800/50 transition-colors"
-                value={lrcContent}
-                onChange={(e) => setLrcContent(e.target.value)}
-                spellCheck={false}
-            />
-            <div className="p-4 border-t border-slate-800 bg-slate-900/80">
-                <button 
-                    onClick={() => {
-                        if(audioFile) startProcessing(audioFile); 
-                    }}
-                    className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded border border-slate-700 flex items-center justify-center gap-2 transition-all"
-                >
-                    <RefreshCw className="w-3 h-3" /> Regenerate Analysis
-                </button>
-            </div>
-        </div>
-    </div>
-  )};
-
-  const renderExport = () => {
-     // Export logic also needs to respect Aspect Ratio for display
-     const containerClass = aspectRatio === '16:9' 
-        ? "relative w-[80vw] aspect-video" 
-        : "relative h-[80vh] aspect-[9/16]";
-     
-     const canvasWidth = aspectRatio === '16:9' ? 1920 : 1080;
-     const canvasHeight = aspectRatio === '16:9' ? 1080 : 1920;
-
-     return (
-     <div className="flex flex-col items-center justify-center h-screen bg-black relative">
-        <div className="absolute top-8 left-8 z-50">
-             <button onClick={() => setCurrentStep('studio')} className="text-white/50 hover:text-white flex items-center gap-2 transition-colors">
-                <ArrowLeft className="w-5 h-5" /> Back to Studio
-             </button>
-        </div>
-
-        <div className={`${containerClass} bg-black shadow-2xl ring-1 ring-slate-800 rounded-lg overflow-hidden group transition-all duration-500`}>
-            <VisualizerCanvas
-                ref={visualizerRef}
-                lyrics={parsedLyrics}
-                currentTime={currentTime}
-                width={canvasWidth}
-                height={canvasHeight}
-                isPlaying={isPlaying}
-                analyser={analyser}
-            />
-            
-            {/* Overlay Controls for Export */}
-            <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-500 flex items-center justify-center backdrop-blur-sm">
-                {recorderState === RecorderState.IDLE || recorderState === RecorderState.COMPLETED ? (
-                    <button
-                        onClick={startRecording}
-                        className="bg-white text-black px-10 py-5 rounded-full font-bold text-xl hover:scale-110 transition-transform shadow-[0_0_50px_rgba(255,255,255,0.3)] flex items-center gap-4"
+                {step === 'results' && (
+                    <button 
+                        onClick={() => { setStep('upload'); setScript([]); setLrcContent(""); }}
+                        className="text-sm font-medium text-slate-400 hover:text-white transition-colors"
                     >
-                        <div className="w-4 h-4 bg-red-600 rounded-full animate-pulse" />
-                        START RECORDING
+                        Start New
                     </button>
-                ) : (
-                    <div className="flex flex-col items-center gap-4">
-                        <div className="w-16 h-16 border-4 border-white/20 border-t-red-500 rounded-full animate-spin" />
-                        <span className="text-white font-mono tracking-widest uppercase">Recording in progress</span>
-                    </div>
                 )}
             </div>
 
-            {recorderState === RecorderState.RECORDING && (
-                 <div className="absolute top-8 right-8 flex items-center gap-2 bg-red-600 text-white px-4 py-1.5 rounded font-bold animate-pulse z-20">
-                    REC
+            {/* Error Banner */}
+            {errorMsg && (
+                <div className="bg-red-900/20 border border-red-900 text-red-200 px-6 py-4 rounded-xl mb-8 flex items-center gap-3">
+                    <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                    {errorMsg}
+                </div>
+            )}
+
+            {/* View: Upload */}
+            {step === 'upload' && (
+                <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 space-y-8">
+                    
+                    {/* Style Selection */}
+                    <div className="bg-slate-900/50 p-6 rounded-3xl border border-slate-800">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                            <div className="flex items-center gap-2 text-slate-300 font-medium">
+                                <Palette className="w-5 h-5 text-indigo-400" />
+                                <span>Select Visual Style</span>
+                            </div>
+                            
+                            {/* Tabs */}
+                            <div className="flex overflow-x-auto gap-2 pb-2 md:pb-0 scrollbar-hide">
+                                {CATEGORIES.map(cat => (
+                                    <button
+                                        key={cat}
+                                        onClick={() => setActiveCategory(cat)}
+                                        className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                                            activeCategory === cat
+                                            ? 'bg-indigo-500 text-white'
+                                            : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white'
+                                        }`}
+                                    >
+                                        {cat}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-h-[400px] overflow-y-auto pr-1 custom-scrollbar">
+                            {filteredStyles.map((style) => (
+                                <button
+                                    key={style.id}
+                                    onClick={() => setSelectedStyleId(style.id)}
+                                    className={`relative p-4 rounded-xl text-left border transition-all ${
+                                        selectedStyleId === style.id 
+                                        ? 'bg-indigo-600/20 border-indigo-500 text-white' 
+                                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:bg-slate-800 hover:border-slate-700'
+                                    }`}
+                                >
+                                    <div className="text-sm font-bold mb-1">{style.label}</div>
+                                    <div className="text-[10px] opacity-70 leading-tight line-clamp-3">{style.description}</div>
+                                    {selectedStyleId === style.id && (
+                                        <div className="absolute top-2 right-2 bg-indigo-500 rounded-full p-0.5">
+                                            <Check className="w-3 h-3 text-white" />
+                                        </div>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <label className="group block relative cursor-pointer w-full aspect-[4/1] rounded-3xl border-2 border-dashed border-slate-700 hover:border-indigo-500 hover:bg-slate-900/50 transition-all">
+                        <input type="file" accept="audio/*" onChange={processFile} className="hidden" />
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
+                            <div className="w-16 h-16 rounded-full bg-slate-800 flex items-center justify-center group-hover:scale-110 transition-transform">
+                                <Upload className="w-8 h-8 text-indigo-400" />
+                            </div>
+                            <div className="text-center">
+                                <p className="text-xl font-medium text-white">Upload Song File</p>
+                                <p className="text-slate-500 mt-2">WAV, MP3, OGG (Max 25MB)</p>
+                            </div>
+                        </div>
+                    </label>
+                </div>
+            )}
+
+            {/* View: Analyzing */}
+            {step === 'analyzing' && (
+                <div className="flex flex-col items-center justify-center py-20 animate-in fade-in duration-500">
+                    <Loader2 className="w-12 h-12 text-indigo-500 animate-spin mb-6" />
+                    <h2 className="text-2xl font-bold text-white mb-2">Analyzing Track</h2>
+                    <p className="text-slate-400">{statusMsg}</p>
+                </div>
+            )}
+
+            {/* View: Results */}
+            {step === 'results' && (
+                <div className="space-y-8 animate-in fade-in slide-in-from-bottom-8 duration-700">
+                    
+                    {/* Controls */}
+                    <div className="flex gap-4">
+                        <button 
+                            onClick={downloadScript}
+                            className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-3 rounded-lg font-bold flex items-center gap-2 transition-colors"
+                        >
+                            <Download className="w-4 h-4" /> Download CSV
+                        </button>
+                        <button 
+                            onClick={() => copyToClipboard(lrcContent)}
+                            className="bg-slate-800 hover:bg-slate-700 text-white px-6 py-3 rounded-lg font-bold flex items-center gap-2 transition-colors"
+                        >
+                            <Copy className="w-4 h-4" /> Copy Raw LRC
+                        </button>
+                    </div>
+
+                    {/* Script Table */}
+                    <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden shadow-2xl">
+                        <div className="grid grid-cols-[80px_1fr_1.5fr] bg-slate-950 border-b border-slate-800 text-xs font-bold text-slate-500 uppercase tracking-wider">
+                            <div className="p-4">Time</div>
+                            <div className="p-4 border-l border-slate-800">Lyrics</div>
+                            <div className="p-4 border-l border-slate-800">Visual Prompt</div>
+                        </div>
+                        
+                        <div className="divide-y divide-slate-800/50">
+                            {script.map((row) => (
+                                <div key={row.id} className="grid grid-cols-[80px_1fr_1.5fr] group hover:bg-slate-800/30 transition-colors">
+                                    <div className="p-4 font-mono text-slate-400 text-sm flex items-center">
+                                        {row.formattedTime}
+                                    </div>
+                                    <div className="p-4 border-l border-slate-800/50 text-slate-200 font-medium">
+                                        {row.lyric}
+                                    </div>
+                                    <div className="p-4 border-l border-slate-800/50 relative">
+                                        <div className="flex gap-3 text-indigo-200/90 text-sm leading-relaxed pr-8">
+                                            <ImageIcon className="w-4 h-4 mt-0.5 flex-shrink-0 opacity-50" />
+                                            {row.visualPrompt}
+                                        </div>
+                                        <button 
+                                            onClick={() => copyToClipboard(row.visualPrompt, row.id)}
+                                            className="absolute top-3 right-3 p-1.5 rounded hover:bg-slate-700 text-slate-500 hover:text-white transition-colors"
+                                            title="Copy Prompt"
+                                        >
+                                            {copiedId === row.id ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Raw LRC Preview (Collapsed/Small) */}
+                    <div className="mt-12 pt-12 border-t border-slate-800">
+                        <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Raw LRC Output</h3>
+                        <pre className="bg-slate-950 p-6 rounded-lg text-slate-500 font-mono text-xs overflow-x-auto">
+                            {lrcContent}
+                        </pre>
+                    </div>
                 </div>
             )}
         </div>
-        
-        {recorderState === RecorderState.COMPLETED && (
-             <div className="mt-8 flex items-center gap-2 text-green-400 animate-in slide-in-from-bottom-4">
-                <CheckCircle2 className="w-5 h-5" />
-                <span>Video saved successfully</span>
-             </div>
-        )}
-     </div>
-  )};
-
-  return (
-    <>
-        <audio ref={audioRef} src={audioSrc || undefined} crossOrigin="anonymous" />
-        
-        {errorMsg && currentStep !== 'processing' && currentStep !== 'upload' && (
-            <div className="fixed top-4 right-4 z-[100] bg-red-500 text-white px-6 py-4 rounded shadow-2xl animate-in slide-in-from-top-4 flex items-center gap-4">
-                <AlertCircle className="w-5 h-5" />
-                {errorMsg}
-                <button onClick={() => setErrorMsg(null)} className="ml-2 opacity-50 hover:opacity-100">✕</button>
-            </div>
-        )}
-
-        {!hasApiKey ? renderKeySelection() : (
-            <>
-                {currentStep === 'upload' && renderUpload()}
-                {currentStep === 'processing' && renderProcessing()}
-                {currentStep === 'studio' && renderStudio()}
-                {currentStep === 'export' && renderExport()}
-            </>
-        )}
-    </>
+    </div>
   );
 };
-
-// Sub-component for Processing UI
-const StatusRow = ({ icon: Icon, label, status }: { icon: any, label: string, status: 'idle'|'loading'|'success'|'error' }) => (
-    <div className="bg-slate-900 border border-slate-800 p-4 rounded flex items-center justify-between w-full">
-        <div className="flex items-center gap-4 text-slate-300">
-            <Icon className="w-5 h-5 text-indigo-400" />
-            <span className="font-medium">{label}</span>
-        </div>
-        {status === 'loading' && <Loader2 className="w-5 h-5 text-indigo-500 animate-spin" />}
-        {status === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-500" />}
-        {status === 'error' && <AlertCircle className="w-5 h-5 text-red-500" />}
-        {status === 'idle' && <div className="w-2 h-2 bg-slate-700 rounded-full" />}
-    </div>
-);
 
 export default App;

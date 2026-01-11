@@ -3,15 +3,17 @@ export interface LyricLine {
   text: string;
 }
 
-export interface VideoSettings {
-  width: number;
-  height: number;
-  fps: number;
+export interface VisualPrompt {
+  time: number;
+  prompt: string;
 }
 
-export enum RecorderState {
-  IDLE = 'IDLE',
-  RECORDING = 'RECORDING',
-  PROCESSING = 'PROCESSING',
-  COMPLETED = 'COMPLETED',
+export interface ScriptLine {
+  id: string;
+  time: number;
+  formattedTime: string;
+  lyric: string;
+  visualPrompt: string;
 }
+
+export type ProcessingStep = 'upload' | 'analyzing' | 'results';
