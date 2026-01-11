@@ -27,6 +27,7 @@ const VISUAL_STYLES = [
     { id: 'gothic', category: 'Artistic', label: 'Gothic Horror', description: 'Dark Victorian atmosphere, fog, cathedral architecture, desaturated, moody, mysterious, intricate details' },
     { id: 'popart', category: 'Artistic', label: 'Pop Art', description: 'Andy Warhol style, bold primary colors, halftone dots, comic book aesthetic, high contrast, repetitive patterns' },
     { id: 'ukiyoe', category: 'Artistic', label: 'Ukiyo-e', description: 'Japanese woodblock print style, flat colors, outlines, Hokusai inspired, traditional textured paper aesthetic' },
+    { id: 'meowacc', category: 'Artistic', label: 'MEOWACC', description: 'A playful, kawaii-tech visual language that blends pastel Y2K internet aesthetics with cozy cat-themed charm and modern AI polish. It feels like early-2000s web culture reborn through soft gradients, bubbly typography, and expressive neko energy. Visuals in MEOWACC style are: Cute but not childish Nostalgic but digitally clean Whimsical, friendly, and emotionally warm Expect pastel color palettes (pinks, blues, lavenders, creams), rounded shapes, soft glow effects, and subtle sparkles or stickers. Cat motifs—ears, paws, whiskers, beans, and sleepy or mischievous expressions—appear as recurring visual accents rather than literal mascots.' },
 
     // 3D & Digital
     { id: 'cyberpunk', category: '3D & Digital', label: 'Cyberpunk', description: 'Futuristic cyberpunk city, neon lights, rain-slicked streets, high contrast, pink and blue hues, tech noir' },
@@ -121,40 +122,11 @@ const App: React.FC = () => {
       const lrc = await generateLrcFromAudio(base64Data, file.type);
       setLrcContent(lrc);
 
-      // 3. Generate Visual Prompts
+      // 3. Generate Visual Script (Includes Logic for Mapping Prompts to Lyrics)
       setStatusMsg(`Generating ${styleObj.label} visual direction...`);
-      const prompts = await generateVideoScript(lrc, styleObj.description);
+      const generatedScript = await generateVideoScript(lrc, styleObj.description);
       
-      // 4. Merge Data
-      setStatusMsg("Finalizing script...");
-      const parsedLyrics = parseLrc(lrc);
-      
-      const combined: ScriptLine[] = [];
-      
-      parsedLyrics.forEach((line, idx) => {
-        // Find the most recent prompt that happened before or at this line's time
-        let activePromptObj = prompts
-            .filter(p => p.time <= line.time)
-            .sort((a, b) => b.time - a.time)[0];
-        
-        // Fallback: If no prompt has started yet (e.g. lyrics start at 2s, prompt starts at 5s), 
-        // use the FIRST available prompt so we don't get empty holes.
-        if (!activePromptObj && prompts.length > 0) {
-             activePromptObj = prompts[0];
-        }
-
-        const activePrompt = activePromptObj ? activePromptObj.prompt : "(No scene specified)";
-        
-        combined.push({
-            id: `line-${idx}`,
-            time: line.time,
-            formattedTime: formatTime(line.time),
-            lyric: line.text,
-            visualPrompt: activePrompt
-        });
-      });
-
-      setScript(combined);
+      setScript(generatedScript);
       setStep('results');
 
     } catch (err: any) {
