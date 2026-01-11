@@ -38,59 +38,48 @@ export const generateVideoScript = async (lrcContent: string, styleDescription: 
   const ai = getClient();
   
   const prompt = `
-    You are a Visionary Film Director and AI Prompt Engineer.
+    You are a world-class Music Video Director and AI Visual Artist.
 
-    **SOURCE MATERIAL:**
-    1. **Lyrics & Timing:** 
+    **INPUT DATA:**
+    1. **Lyrics & Timestamps:**
     ${lrcContent}
     
-    2. **Visual Style Identity:** 
+    2. **Visual Style:** 
     "${styleDescription}"
 
-    **MISSION:**
-    Craft a cohesive, cinematic visual narrative that evolves synchronously with the song. 
-    Do not create random disconnected images. You are telling a story with a beginning, middle, and end.
+    **TASK:**
+    Write a sequence of AI Image Generation prompts to create a music video. 
+    **THE PROBLEM:** Most AI videos look "same-y" and repetitive. 
+    **THE SOLUTION:** You must create a **LINEAR VISUAL JOURNEY** that evolves drastically from start to finish.
 
-    **STORYTELLING FRAMEWORK:**
-    1.  **Define the Anchor:** Choose a consistent protagonist or central visual motif based on the style and lyrics. This subject must persist to ground the viewer.
-    2.  **The Arc:**
-        -   **Intro/Verse 1:** *Establish.* Wide shots, slower pacing, setting the mood/atmosphere.
-        -   **Chorus/Climax:** *Intensify.* Dynamic camera movements (dolly zooms, tracking shots), dramatic lighting changes, heightened emotional expression.
-        -   **Bridge/Shift:** *Transform.* Change the color palette, alter the environment (e.g., from day to night, or order to chaos), or switch to abstract macro details.
-        -   **Outro:** *Resolve.* Return to stability or fade into the distance.
-
-    **VISUAL TRANSLATION GUIDELINES:**
-    -   **Metaphor over Literalism:** If lyrics say "I'm drowning in sorrow", DO NOT show a person literally drowning in water. Show them submerged in deep blue shadows, or standing in torrential rain. Interpret the *feeling*, not just the words.
-    -   **Environmental Storytelling:** The background should change to reflect the song's energy.
-    -   **Camera Syntax:** Use specific cinematic terms: "Low angle", "Over-the-shoulder", "Extreme Close-up", "Aerial view", "Silhouette".
-
-    **PROMPT STRUCTURE (STRICT FORMULA):**
-    Each prompt MUST follow this sequence:
-    \`[Cinematic Shot Type] of [Subject + Narrative Action] in [Environment/Setting], [Lighting & Atmosphere], [Style specific details & render attributes]\`
-
-    **IMPLICIT CONSTRAINTS:**
-    -   **NO TEXT:** Do not describe text appearing on screen.
-    -   **NO FRAMES:** No split screens or borders.
-    -   **Consistency:** The style description "${styleDescription}" must be woven into every single prompt.
-
-    **PACING:**
-    -   Generate a new prompt approximately every 10-15 seconds, or at every distinct structural transition (Verse -> Chorus).
-    -   Ensure timestamps align with the START of these musical sections.
-
-    **OUTPUT FORMAT:**
-    Return ONLY a pure JSON array (no markdown, no code blocks).
+    **DIRECTOR'S RULES FOR EVOLUTION:**
     
-    Example:
-    [
-      {
-        "time": 0,
-        "prompt": "Wide establishing shot of a lone cyber-monk meditating on a neon rooftop, rain slicked surfaces, dystopian city background, cool teal lighting, atmospheric fog, cyberpunk aesthetic, 8k, Unreal Engine 5"
-      },
-      {
-        "time": 15,
-        "prompt": "Extreme close-up on the monk's cybernetic eye opening, red warning light reflecting in the iris, intense focus, dramatic rim lighting, high contrast, macro photography"
-      }
-    ]
+    1.  **The 3-Act Structure (Mandatory):**
+        -   **Act 1 (The Setup):** Establish a specific protagonist and setting. Low energy.
+            *Example: A detective in a rainy office.*
+        -   **Act 2 (The Conflict):** The environment MUST physically change or distort. The lighting shifts colors.
+            *Example: The office floods with water, lighting turns red.*
+        -   **Act 3 (The Climax):** Surreal transformation. The laws of physics break. High intensity.
+            *Example: The detective is floating in an ocean of neon data.*
+            
+    2.  **Camera & Cinematography (Do Not Repeat):**
+        -   You MUST alternate shot types for every single prompt.
+        -   **Sequence:** Wide Shot -> Close Up -> Low Angle -> Aerial/Bird's Eye -> Dutch Angle -> Macro Detail.
+        -   *Never* describe just "a person". Describe "A silhouette framed by a doorway" or "Extreme close-up of an eye".
+
+    3.  **Visual Anchors vs. Variation:**
+        -   **Keep:** The main character (e.g., "The Robot", "The Girl in Red").
+        -   **Change:** The background, the time of day, the weather, the camera angle.
+
+    **PROMPT FORMAT:**
+    \`[Specific Camera Angle] of [Subject] [Action], [Evolving Environment], [Lighting/Mood], [Style Keywords]\`
+
+    **TIMING:**
+    -   Generate a new prompt every **8-10 seconds** or when the song section changes (Verse to Chorus).
+    -   Ensure the timestamps align with the lyrics.
+
+    **OUTPUT:**
+    Return ONLY a JSON array of objects: { "time": number, "prompt": string }.
 
     GENERATE JSON NOW:
   `;
@@ -128,11 +117,10 @@ export const generateVideoScript = async (lrcContent: string, styleDescription: 
   lyrics.forEach((line, idx) => {
     // Determine the best visual prompt for this specific lyric line.
     // We employ a "Lookahead" strategy:
-    // If a new visual prompt starts *shortly after* this lyric begins (e.g., within 3 seconds),
-    // we use that new prompt to "anticipate" the visual change. This creates a tighter edit 
-    // where visuals hit slightly before or on the beat of the lyric block, rather than lagging.
+    // If a new visual prompt starts *shortly after* this lyric begins,
+    // we use that new prompt to "anticipate" the visual change.
 
-    const LOOKAHEAD_WINDOW = 3.0; // seconds
+    const LOOKAHEAD_WINDOW = 4.0; // Increased to 4 seconds for earlier transitions
 
     // 1. Find the strictly previous prompt (active based on start time)
     const pastPrompts = rawPrompts.filter(p => p.time <= line.time);
